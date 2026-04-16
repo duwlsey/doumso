@@ -1,0 +1,265 @@
+import google.ds_python_interpreter as ds_python_interpreter
+
+code = """
+html_content = '''
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>우리 모둠 도움소 - 메나리토리 가락 만들기</title>
+    <link href="https://fonts.googleapis.com/css2?family=Yeon+Sung&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        :root {
+            --paper-bg: #f4f0e6;
+            --ink-color: #222;
+            --accent-brown: #8b4513;
+        }
+
+        body {
+            background-color: var(--paper-bg);
+            background-image: url('https://www.transparenttextures.com/patterns/papyrus-dark.png');
+            font-family: 'Yeon Sung', cursive;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            margin: 0;
+            user-select: none;
+        }
+
+        header { text-align: center; margin-bottom: 20px; }
+        h1 { font-size: 3.5rem; margin: 0; color: var(--ink-color); }
+        .subtitle { font-size: 1.5rem; color: #555; }
+
+        .controls { margin-bottom: 30px; display: flex; gap: 15px; }
+        #play-btn {
+            padding: 12px 40px;
+            font-size: 1.6rem;
+            background-color: var(--accent-brown);
+            color: white;
+            border: none;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+            transition: all 0.2s;
+        }
+        #play-btn:hover { transform: translateY(-2px); box-shadow: 0 6px 8px rgba(0,0,0,0.3); }
+        #clear-btn {
+            padding: 12px 20px;
+            font-size: 1.2rem;
+            background: white;
+            border: 1px solid #ccc;
+            border-radius: 10px;
+            cursor: pointer;
+        }
+
+        #canvas-wrapper {
+            position: relative;
+            background: white;
+            padding: 20px;
+            border: 4px double #444;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            border-radius: 4px;
+        }
+        canvas { cursor: crosshair; }
+
+        .guide {
+            margin-top: 20px;
+            padding: 15px;
+            background: rgba(255,255,255,0.6);
+            border-radius: 8px;
+            text-align: center;
+            line-height: 1.6;
+            max-width: 800px;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>우리 모둠 도움소</h1>
+    <p class="subtitle">~ 메나리토리의 특징을 살려 가락 만들기 ~</p>
+</header>
+
+<div class="controls">
+    <button id="play-btn">시작! (연주하기)</button>
+    <button id="clear-btn">전체 초기화</button>
+</div>
+
+<div id="canvas-wrapper">
+    <canvas id="musicCanvas" width="1000" height="650"></canvas>
+</div>
+
+<div class="guide">
+    💡 <b>조작 방법:</b> 하단의 구성음 블록을 <b>정간보 칸</b>으로 드래그하여 배치하세요. <br>
+    🗑️ <b>삭제 방법:</b> 배치된 블록을 클릭하여 <b>정간보 영역 밖으로 드래그</b>하면 삭제됩니다.
+</div>
+
+<script>
+const canvas = document.getElementById('musicCanvas');
+const ctx = canvas.getContext('2d');
+
+const COLS = 12;
+const GRID_X = 50, GRID_Y = 80;
+const CELL_W = 75, CELL_H = 120;
+
+const notesData = [
+    { name: '미', note: 'E4', color: '#fff9c4', type: 'up' },
+    { name: '라', note: 'A4', color: '#e1bee7', type: 'up' },
+    { name: '도·', note: 'C5', color: '#ffcdd2', type: 'up' },
+    { name: '레·', note: 'D5', color: '#ffe0b2', type: 'up' },
+    { name: '레·', note: 'D5', color: '#ffe0b2', type: 'down' },
+    { name: '도·', note: 'C5', color: '#ffcdd2', type: 'down' },
+    { name: '라', note: 'A4', color: '#e1bee7', type: 'down' },
+    { name: '솔', note: 'G4', color: '#b3e5fc', type: 'down' },
+    { name: '미', note: 'E4', color: '#fff9c4', type: 'down' }
+];
+
+let blocks = [];
+let palette = [];
+let dragging = null;
+let offset = { x: 0, y: 0 };
+
+function init() {
+    palette = [];
+    notesData.filter(n => n.type === 'up').forEach((n, i) => {
+        palette.push({ ...n, x: 60 + i*90, y: 380, w: 75, h: 100, isPalette: true, size: 'full' });
+        palette.push({ ...n, x: 450 + i*45, y: 380, w: 35, h: 100, isPalette: true, size: 'half' });
+    });
+    notesData.filter(n => n.type === 'down').forEach((n, i) => {
+        palette.push({ ...n, x: 60 + i*90, y: 510, w: 75, h: 100, isPalette: true, size: 'full' });
+        palette.push({ ...n, x: 550 + i*45, y: 510, w: 35, h: 100, isPalette: true, size: 'half' });
+    });
+    render();
+}
+
+function render() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // 정간보 그리기 (선명하게 강조)
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(GRID_X, GRID_Y, CELL_W * COLS, CELL_H);
+
+    for (let i = 0; i <= COLS; i++) {
+        let x = GRID_X + i * CELL_W;
+        ctx.beginPath();
+        if (i % 3 === 0) { 
+            ctx.setLineDash([]);
+            ctx.lineWidth = 3;
+        } else { 
+            ctx.setLineDash([5, 5]);
+            ctx.lineWidth = 1;
+        }
+        ctx.moveTo(x, GRID_Y);
+        ctx.lineTo(x, GRID_Y + CELL_H);
+        ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = '#444';
+    ctx.font = '22px Yeon Sung';
+    ctx.textAlign = 'left';
+    ctx.fillText('올라가는 음 (한 소박 / 반 소박)', 60, 360);
+    ctx.fillText('내려가는 음 (한 소박 / 반 소박)', 60, 495);
+
+    [...palette, ...blocks].forEach(drawBlock);
+    if (dragging) drawBlock(dragging, true);
+}
+
+function drawBlock(b, isDragging = false) {
+    ctx.save();
+    if (isDragging) {
+        ctx.globalAlpha = 0.7;
+        if (b.y < GRID_Y - 30 || b.y > GRID_Y + CELL_H + 30) {
+            ctx.fillStyle = 'rgba(255, 0, 0, 0.1)';
+            ctx.fillRect(b.x - 5, b.y - 5, b.w + 10, b.h + 10);
+        }
+    }
+    
+    ctx.fillStyle = b.color;
+    ctx.shadowBlur = isDragging ? 20 : 2;
+    ctx.shadowColor = "rgba(0,0,0,0.3)";
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+    
+    ctx.fillStyle = '#000';
+    ctx.textAlign = 'center';
+    ctx.font = b.size === 'full' ? '28px Yeon Sung' : '18px Yeon Sung';
+    ctx.fillText(b.name, b.x + b.w/2, b.y + b.h/2 + 10);
+    ctx.restore();
+}
+
+canvas.onmousedown = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+
+    for (let i = blocks.length - 1; i >= 0; i--) {
+        const b = blocks[i];
+        if (mx > b.x && mx < b.x + b.w && my > b.y && my < b.y + b.h) {
+            dragging = blocks.splice(i, 1)[0];
+            offset = { x: mx - b.x, y: my - b.y };
+            return;
+        }
+    }
+    for (let b of palette) {
+        if (mx > b.x && mx < b.x + b.w && my > b.y && my < b.y + b.h) {
+            dragging = { ...b, isPalette: false };
+            offset = { x: mx - b.x, y: my - b.y };
+            return;
+        }
+    }
+};
+
+window.onmousemove = (e) => {
+    if (!dragging) return;
+    const rect = canvas.getBoundingClientRect();
+    dragging.x = e.clientX - rect.left - offset.x;
+    dragging.y = e.clientY - rect.top - offset.y;
+    render();
+};
+
+window.onmouseup = () => {
+    if (!dragging) return;
+    if (dragging.y > GRID_Y - 50 && dragging.y < GRID_Y + CELL_H + 50) {
+        let snapX = Math.round((dragging.x - GRID_X) / (CELL_W / 2)) * (CELL_W / 2) + GRID_X;
+        if (snapX >= GRID_X && snapX + dragging.w <= GRID_X + CELL_W * COLS) {
+            dragging.x = snapX;
+            dragging.y = GRID_Y + (CELL_H - dragging.h) / 2;
+            blocks.push(dragging);
+        }
+    }
+    dragging = null;
+    render();
+};
+
+const synth = new Tone.PolySynth(Tone.Synth).toDestination();
+document.getElementById('play-btn').onclick = async () => {
+    if (Tone.context.state !== 'running') await Tone.start();
+    const sorted = [...blocks].sort((a,b) => a.x - b.x);
+    const now = Tone.now();
+    sorted.forEach(b => {
+        let startTime = ((b.x - GRID_X) / CELL_W) * 1.5; 
+        synth.triggerAttackRelease(b.note, b.size === 'full' ? "4n" : "8n", now + startTime);
+    });
+};
+
+document.getElementById('clear-btn').onclick = () => { blocks = []; render(); };
+
+init();
+</script>
+</body>
+</html>
+'''
+
+with open('index.html', 'w', encoding='utf-8') as f:
+    f.write(html_content)
+"""
+
+ds_python_interpreter.execute_code(code=code)
